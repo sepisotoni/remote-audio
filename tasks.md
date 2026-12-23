@@ -9,7 +9,8 @@
 - [ ] Same on a real Windows 11 PC, including the publisher prompt
 - [ ] Capture from the virtual device; playback on a second PC
 - [ ] Latency and drift over 30+ minutes
-- [ ] Setup.exe
+- [ ] Setup.exe run by hand (silent install tested in CI)
+- [ ] Code pairing between two real PCs; Linux host with Windows receiver
 - [ ] Unattended driver install (publisher prompt)
 
 ## Later
@@ -17,6 +18,7 @@
 - [ ] AAC codec
 - [ ] Microphone (MS-RDPEAI style)
 - [ ] Real training/bandwidth measurement
-- [ ] TLS or a key exchange with forward secrecy
+- [ ] Replace custom pairing with a proper PAKE
+- [ ] Dialog windows instead of console prompts
 - [ ] Run sender at startup / tray app
 - [ ] Sign our own exes

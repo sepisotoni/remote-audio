@@ -27,6 +27,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: windows, path: pkg }
+      - uses: actions/download-artifact@v4
+        with: { name: release, path: rel }
       - name: End to end (tone, no sound card)
         shell: bash
         run: sh tests/e2e.sh pkg
@@ -43,12 +45,17 @@ jobs:
             note ("signature: " + (Get-AuthenticodeSignature ./pkg/driver/virtualaudiodriver.cat).Status)
             $d = ./pkg/ra-driver.exe install ./pkg/driver/VirtualAudioDriver.inf | Out-String
             note ("ra-driver: " + $d + " exit " + $LASTEXITCODE)
-            $out = ./pkg/setup.ps1 -Role sender *>&1 | Out-String
+            $out = ./pkg/setup.ps1 *>&1 | Out-String
             note ($out -replace "`r?`n", " | ")
             Get-PnpDevice | Where-Object FriendlyName -like '*MTT*' | ForEach-Object { note "device: $($_.Status) $($_.Class) $($_.FriendlyName)" }
             Start-Service audiosrv; Start-Sleep 5
             $l = & "$env:ProgramFiles\RemoteAudio\ra-sender.exe" --list | Out-String
             note ("outputs: " + ($l -replace "`r?`n", " | "))
+            & "$env:ProgramFiles\RemoteAudio\uninstall.ps1"
+            $i = Start-Process ./rel/RemoteAudio-Setup.exe -ArgumentList '/S' -Wait -PassThru
+            if ($i.ExitCode -ne 0) { throw "Setup.exe exit $($i.ExitCode)" }
+            if (-not (Get-PnpDevice -PresentOnly | Where-Object FriendlyName -like 'Virtual Audio Driver*')) { throw 'Setup.exe did not install the driver' }
+            note "Setup.exe silent install ok"
             & "$env:ProgramFiles\RemoteAudio\uninstall.ps1"
           } catch { Write-Host "::error::$($_.Exception.Message) $out"; exit 1 }
   release:
@@ -59,7 +66,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: release, path: out }
-      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "Early release. Sender needs Windows 11. Real audio capture/playback on Windows and Setup.exe are not yet tested. See README."
+      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "Early release. Code pairing; one installer with the driver included (driver used on Windows 11 only). Real audio capture/playback on Windows is not yet tested. See README."
         env: { GH_TOKEN: "${{ github.token }}" }
   installer:
     needs: release

@@ -10,3 +10,7 @@
 - Admin check in setup.ps1 rejected administrators.
 - Signed driver INF targets Windows 11 only (upstream README says Windows 10 too).
 - Driver publisher prompt blocks unattended installs; CI pre-trusts it on the runner only.
+
+## v0.2.0
+- Code pairing with ECDH and saved tokens replaces --key.
+- One installer with the driver included, shortcuts, older Windows skips the driver.
