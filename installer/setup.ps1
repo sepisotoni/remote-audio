@@ -6,6 +6,7 @@ $dest = Join-Path $env:ProgramFiles 'RemoteAudio'
 New-Item -ItemType Directory -Force $dest | Out-Null
 if ((Resolve-Path $PSScriptRoot).Path -ne (Resolve-Path $dest).Path) { Copy-Item "$PSScriptRoot\*" $dest -Recurse -Force }
 if ($Role -eq 'sender') {
+    if ([Environment]::OSVersion.Version.Build -lt 22000) { throw 'Sender setup needs Windows 11 (build 22000+): the signed driver does not support Windows 10.' }
     $sig = Get-AuthenticodeSignature "$dest\driver\virtualaudiodriver.cat"
     if ($sig.Status -ne 'Valid') { throw "Driver signature is not valid: $($sig.Status)" }
     & "$dest\ra-driver.exe" install "$dest\driver\VirtualAudioDriver.inf"
