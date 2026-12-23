@@ -22,10 +22,15 @@ jobs:
         shell: bash
         run: sh tests/e2e.sh pkg
       - name: Driver install and uninstall
+        timeout-minutes: 6
         shell: powershell
         run: |
           function note($m) { Write-Host "::notice::$m" }
           try {
+            # CI only: pre-approve the publisher so no dialog blocks the headless runner.
+            $cert = (Get-AuthenticodeSignature ./pkg/driver/virtualaudiodriver.cat).SignerCertificate
+            note ("publisher: " + $cert.Subject)
+            $store = Get-Item Cert:\LocalMachine\TrustedPublisher; $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
             note ("signature: " + (Get-AuthenticodeSignature ./pkg/driver/virtualaudiodriver.cat).Status)
             $d = ./pkg/ra-driver.exe install ./pkg/driver/VirtualAudioDriver.inf | Out-String
             note ("ra-driver: " + $d + " exit " + $LASTEXITCODE)
