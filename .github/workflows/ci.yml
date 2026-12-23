@@ -6,7 +6,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis libssl-dev
-      - run: make test
+      - run: |
+          make test > t.log 2>&1 || { echo "::error::$(grep -v -e warning -e "|" t.log | tail -25 | sed ":a;N;$!ba;s/\n/%0A/g")"; exit 1; }
       - run: ./package.sh
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: build/package }
