@@ -72,6 +72,14 @@ jobs:
     needs: release
     runs-on: windows-2025
     steps:
+      - name: Pre-approve the driver publisher (CI only)
+        shell: powershell
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --pattern '*windows*.zip' --dir dl
+          Expand-Archive (Get-Item dl/*.zip) dl/x
+          $cert = (Get-AuthenticodeSignature dl/x/driver/virtualaudiodriver.cat).SignerCertificate
+          $store = Get-Item Cert:\LocalMachine\TrustedPublisher; $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
       - name: One-line install from the release
         shell: powershell
         timeout-minutes: 5
