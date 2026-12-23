@@ -1,6 +1,7 @@
 CXXFLAGS = -std=c++17 -O2 -Wall
 WIN = x86_64-w64-mingw32-g++
 WINLIBS = -static -lws2_32 -lbcrypt -lole32 -lsetupapi -lnewdev
+.PHONY: linux windows test
 linux:
 	mkdir -p build/linux
 	g++ $(CXXFLAGS) src/sender.cpp -o build/linux/ra-sender -lcrypto -pthread
