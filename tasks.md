@@ -5,10 +5,12 @@
 - [x] Driver tool, installer, install command, docs
 
 ## Verify on real Windows (next)
-- [ ] Driver install and uninstall on a clean PC, signature accepted, test mode off
+- [x] Driver install/uninstall on a CI runner (Server 2025), signature valid
+- [ ] Same on a real Windows 11 PC, including the publisher prompt
 - [ ] Capture from the virtual device; playback on a second PC
 - [ ] Latency and drift over 30+ minutes
-- [ ] install.ps1 one-liner and Setup.exe
+- [ ] Setup.exe
+- [ ] Unattended driver install (publisher prompt)
 
 ## Later
 - [ ] Switch default output to the virtual device automatically and restore it

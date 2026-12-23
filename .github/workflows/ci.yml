@@ -1,5 +1,8 @@
 name: ci
-on: [push]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -11,6 +14,12 @@ jobs:
       - run: ./package.sh
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: build/package }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            build/remote-audio-windows-x64.zip
+            build/RemoteAudio-Setup.exe
   windows:
     needs: build
     runs-on: windows-2025
@@ -42,3 +51,25 @@ jobs:
             note ("outputs: " + ($l -replace "`r?`n", " | "))
             & "$env:ProgramFiles\RemoteAudio\uninstall.ps1"
           } catch { Write-Host "::error::$($_.Exception.Message) $out"; exit 1 }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, windows]
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: release, path: out }
+      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "Early release. Sender needs Windows 11. Real audio capture/playback on Windows and Setup.exe are not yet tested. See README."
+        env: { GH_TOKEN: "${{ github.token }}" }
+  installer:
+    needs: release
+    runs-on: windows-2025
+    steps:
+      - name: One-line install from the release
+        shell: powershell
+        timeout-minutes: 5
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          irm -Headers @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github.raw'} https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/install.ps1 | iex
+          if (-not (Test-Path "$env:ProgramFiles\RemoteAudio\ra-receiver.exe")) { throw 'not installed' }
+          Write-Host "::notice::one-line install ok"

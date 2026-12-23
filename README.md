@@ -1,7 +1,7 @@
 # remote-audio
 Audio-only forwarding modelled on RDP's audio redirection (MS-RDPEA). Not compatible with `mstsc`.
 
-**Status: v0.1.0, early.** Tested on Linux with a test tone and a PulseAudio sink. **Not yet tested on real Windows** (WASAPI capture/playback, driver install, installers).
+**Status: v0.1.0, early.** CI verifies on Windows: sender to receiver with a test tone, and driver install/uninstall (Windows Server 2025). **Not yet tested:** capturing and playing real audio on Windows, Setup.exe, latency and drift.
 
 ## Install (Windows, administrator PowerShell)
 This repo is private, so you need a fine-grained token with read-only Contents access.
@@ -12,6 +12,8 @@ irm -Headers @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.git
 If the repo is made public: `irm https://raw.githubusercontent.com/sepisotoni/remote-audio/main/install.ps1 | iex`
 
 Or download `RemoteAudio-Setup.exe` from Releases (tick "Sender setup" on the sending PC). It is unsigned, so SmartScreen will warn.
+
+**Sender needs Windows 11** (build 22000+). Windows may ask whether to install software from **SignPath Foundation**; that is the driver publisher. The receiver does not need the driver.
 
 ## Use
 1. Sender: set **Virtual Audio Driver by MTT** as the Windows output.
