@@ -24,8 +24,14 @@ jobs:
       - name: Driver install and uninstall
         shell: powershell
         run: |
-          ./pkg/setup.ps1 -Role sender
-          Get-PnpDevice | Where-Object FriendlyName -like '*MTT*' | Format-Table Status, Class, FriendlyName
-          Start-Service audiosrv; Start-Sleep 5
-          & "$env:ProgramFiles\RemoteAudio\ra-sender.exe" --list
-          & "$env:ProgramFiles\RemoteAudio\uninstall.ps1"
+          function note($m) { Write-Host "::notice::$m" }
+          try {
+            note ("signature: " + (Get-AuthenticodeSignature ./pkg/driver/virtualaudiodriver.cat).Status)
+            $out = ./pkg/setup.ps1 -Role sender *>&1 | Out-String
+            note ($out -replace "`r?`n", " | ")
+            Get-PnpDevice | Where-Object FriendlyName -like '*MTT*' | ForEach-Object { note "device: $($_.Status) $($_.Class) $($_.FriendlyName)" }
+            Start-Service audiosrv; Start-Sleep 5
+            $l = & "$env:ProgramFiles\RemoteAudio\ra-sender.exe" --list | Out-String
+            note ("outputs: " + ($l -replace "`r?`n", " | "))
+            & "$env:ProgramFiles\RemoteAudio\uninstall.ps1"
+          } catch { Write-Host "::error::$($_.Exception.Message) $out"; exit 1 }
