@@ -1,7 +1,7 @@
 # Run as administrator from the extracted release folder. -Role sender installs the virtual audio driver.
 param([ValidateSet('sender','receiver')][string]$Role = 'receiver')
 $ErrorActionPreference = 'Stop'
-if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrator')) { throw 'Run this in an administrator PowerShell.' }
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this in an administrator PowerShell.' }
 $dest = Join-Path $env:ProgramFiles 'RemoteAudio'
 New-Item -ItemType Directory -Force $dest | Out-Null
 if ((Resolve-Path $PSScriptRoot).Path -ne (Resolve-Path $dest).Path) { Copy-Item "$PSScriptRoot\*" $dest -Recurse -Force }
