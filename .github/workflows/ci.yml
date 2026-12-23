@@ -27,6 +27,8 @@ jobs:
           function note($m) { Write-Host "::notice::$m" }
           try {
             note ("signature: " + (Get-AuthenticodeSignature ./pkg/driver/virtualaudiodriver.cat).Status)
+            $d = ./pkg/ra-driver.exe install ./pkg/driver/VirtualAudioDriver.inf | Out-String
+            note ("ra-driver: " + $d + " exit " + $LASTEXITCODE)
             $out = ./pkg/setup.ps1 -Role sender *>&1 | Out-String
             note ($out -replace "`r?`n", " | ")
             Get-PnpDevice | Where-Object FriendlyName -like '*MTT*' | ForEach-Object { note "device: $($_.Status) $($_.Class) $($_.FriendlyName)" }
