@@ -1,5 +1,5 @@
 # Protocol
-Handshake: receiver sends `RA02`, mode (`C` code / `T` token), 16-byte device ID, 16-byte nonce, P-256 public key. Host replies status, nonce, public key. Keys = PBKDF2(SHA-256(ECDH secret) + code or token, nonces). The receiver sends the first encrypted message (formats), proving it knows the secret. After code pairing the host sends a 32-byte token (msgType 0x20). Three wrong codes rotate the code.
+Handshake: receiver sends `RA02`, mode (`C` code / `T` token), 16-byte device ID, 16-byte nonce, P-256 public key. Host replies status, nonce, public key. Keys = PBKDF2(SHA-256(ECDH secret) + code or token, nonces). The receiver sends the first encrypted message (formats), proving it knows the secret. After code pairing the host sends a 32-byte token (msgType 0x20). Pairing closes after one success, three wrong codes or 5 minutes. Status: 0 ok, 1 unknown device, 2 pairing closed.
 
 TCP frames: `u32 length | AES-GCM(pdu)`. PDU: `u8 msgType | u8 0 | u16 bodySize | body`.
 

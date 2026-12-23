@@ -33,6 +33,7 @@ static int run(int argc,char** argv){
   hello.insert(hello.end(),salt.begin(),salt.begin()+16); hello.insert(hello.end(),pub.begin(),pub.end());
   uint8_t r[81];
   if(!send_all(c.s,hello.data(),hello.size())||!recv_all(c.s,r,81)){ puts("Host closed the connection."); return 1; }
+  if(r[0]==2){ puts("The host is not accepting new devices. On the host, type p and press Enter."); return 1; }
   if(r[0]){ hosts.erase(host); save_pairs("paired-hosts",hosts); puts("The host no longer knows this PC. Run again and enter the code."); return 1; }
   memcpy(salt.data()+16,r+1,16);
   if(!e.agree(Bytes(r+17,r+81),secret)||!make_keys(hex(secret)+":"+(with_code?code:hosts[host]),salt,k)) return 1;

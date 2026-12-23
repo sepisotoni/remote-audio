@@ -3,16 +3,18 @@
 #include "audio.h"
 #include "pairing.h"
 #include <atomic>
+#include <iostream>
+#include <atomic>
 int main(int argc,char** argv){
   setvbuf(stdout,nullptr,_IONBF,0); net_init();
-  std::string dev; int port=47800; bool tone=false;
+  std::string dev; int port=47800; bool tone=false, pair=false;
   for(int i=1;i<argc;i++){ std::string a=argv[i];
-    if(a=="--port"&&i+1<argc) port=atoi(argv[++i]); else if(a=="--device"&&i+1<argc) dev=argv[++i]; else if(a=="--tone") tone=true;
+    if(a=="--port"&&i+1<argc) port=atoi(argv[++i]); else if(a=="--device"&&i+1<argc) dev=argv[++i]; else if(a=="--tone") tone=true; else if(a=="--pair") pair=true;
     else if(a=="--forget"){ save_pairs("paired-clients",{}); puts("Forgot all paired devices."); return 0; }
 #ifdef _WIN32
     else if(a=="--list"){ find_device("",true); return 0; }
 #endif
-    else { puts("ra-sender [--port 47800] [--device <name>] [--list] [--forget] [--tone]"); return 1; } }
+    else { puts("ra-sender [--port 47800] [--device <name>] [--list] [--pair] [--forget] [--tone]"); return 1; } }
   sockaddr_in me{}; me.sin_family=AF_INET; me.sin_port=htons((uint16_t)port);
   sock_t ls=socket(AF_INET,SOCK_STREAM,0); int one=1;
 #ifndef _WIN32
@@ -24,26 +26,37 @@ int main(int argc,char** argv){
   sock_timeout(us,20);
   char host[256]={0}; gethostname(host,sizeof host-1); addrinfo hi{},*ai=nullptr; hi.ai_family=AF_INET;
   if(!getaddrinfo(host,nullptr,&hi,&ai)) for(auto* x=ai;x;x=x->ai_next){ char ip[64]; inet_ntop(AF_INET,&((sockaddr_in*)x->ai_addr)->sin_addr,ip,sizeof ip); printf("This PC's address: %s\n",ip); }
-  std::string code=new_code(); int failures=0; printf("Pairing code: %s\n",code.c_str());
+  // Pairing is open only on first run, with --pair, or after typing p. The code lasts 5 minutes.
+  typedef std::chrono::steady_clock Clock;
+  std::string code; int failures=0; bool pairing=false; Clock::time_point expires; std::atomic<bool> ask{pair||load_pairs("paired-clients").empty()};
+  auto open_pairing=[&]{ code=new_code(); failures=0; pairing=true; expires=Clock::now()+std::chrono::minutes(5); printf("Pairing code: %s (valid 5 minutes)\n",code.c_str()); };
+  if(ask.exchange(false)) open_pairing(); else puts("Pairing is closed. Type p and press Enter to pair a new device.");
+  std::thread([&ask]{ std::string l; while(std::getline(std::cin,l)) if(l=="p") ask=true; }).detach();
+  sock_timeout(ls,500);
   for(;;){
-    Control c; c.s=accept(ls,nullptr,nullptr); if(c.s==INVALID_SOCKET) continue;
+    Control c; fd_set r; FD_ZERO(&r); FD_SET(ls,&r); timeval tv{0,500000};
+    int ready=select((int)ls+1,&r,nullptr,nullptr,&tv);
+    if(ask.exchange(false)) open_pairing();
+    if(pairing&&Clock::now()>expires){ pairing=false; puts("Pairing code expired. Type p and press Enter for a new one."); }
+    if(ready<=0) continue;
+    c.s=accept(ls,nullptr,nullptr); if(c.s==INVALID_SOCKET) continue;
     setsockopt(c.s,IPPROTO_TCP,TCP_NODELAY,(char*)&one,sizeof one); sock_timeout(c.s,5000);
     uint8_t hello[101]; Bytes salt(32),pub,secret; Keys k; Ecdh e;
     if(!recv_all(c.s,hello,101)||memcmp(hello,"RA02",4)||(hello[4]!='C'&&hello[4]!='T')||!random_bytes(salt.data()+16,16)||!e.generate(pub)){ sock_close(c.s); continue; }
     bool with_code=hello[4]=='C'; std::string id=hex(Bytes(hello+5,hello+21)); memcpy(salt.data(),hello+21,16);
     auto pairs=load_pairs("paired-clients"); bool known=pairs.count(id)>0;
-    Bytes reply={(uint8_t)(with_code||known?0:1)}; reply.insert(reply.end(),salt.begin()+16,salt.end()); reply.insert(reply.end(),pub.begin(),pub.end());
+    Bytes reply={(uint8_t)(with_code?(pairing?0:2):(known?0:1))}; reply.insert(reply.end(),salt.begin()+16,salt.end()); reply.insert(reply.end(),pub.begin(),pub.end());
     if(!send_all(c.s,reply.data(),reply.size())||reply[0]||!e.agree(Bytes(hello+37,hello+101),secret)||!make_keys(hex(secret)+":"+(with_code?code:pairs[id]),salt,k)){ sock_close(c.s); continue; }
     c.tx=k.ctl_s2c; c.rx=k.ctl_c2s;
     uint8_t t; Bytes b;
     // The client proves it knows the code or token before the host sends anything encrypted.
     if(!c.recv_pdu(t,b)||t!=SNDC_FORMATS){ puts("Rejected a connection (wrong code)."); sock_close(c.s);
       std::this_thread::sleep_for(std::chrono::seconds(2));
-      if(with_code&&++failures>=3){ failures=0; code=new_code(); printf("Too many wrong codes. New pairing code: %s\n",code.c_str()); }
+      if(with_code&&++failures>=3){ pairing=false; puts("Too many wrong codes. Pairing closed."); }
       continue; }
     if(!c.send_pdu(SNDC_FORMATS,{FMT_PCM,FMT_ADPCM})){ sock_close(c.s); continue; }
     if(with_code){ Bytes tok(32); if(!random_bytes(tok.data(),32)||!c.send_pdu(SNDC_PAIR,tok)){ sock_close(c.s); continue; }
-      pairs[id]=hex(tok); save_pairs("paired-clients",pairs); failures=0; code=new_code(); printf("Device paired. Next pairing code: %s\n",code.c_str()); }
+      pairs[id]=hex(tok); save_pairs("paired-clients",pairs); pairing=false; puts("Device paired. Pairing is now closed."); }
     bool has_pcm=false,has_ad=false; for(auto f:b){ has_pcm|=f==FMT_PCM; has_ad|=f==FMT_ADPCM; }
     uint8_t q=Q_DYNAMIC; if(c.recv_pdu(t,b)&&t==SNDC_QUALITYMODE&&b.size()==1&&b[0]<=Q_HIGH) q=b[0]; else { sock_close(c.s); continue; }
     if(!(has_pcm||has_ad)||!c.send_pdu(SNDC_TRAINING,Bytes(64,0))||!c.recv_pdu(t,b)||t!=SNDC_TRAINING){ sock_close(c.s); continue; }

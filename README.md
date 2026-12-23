@@ -22,14 +22,17 @@ Download **`RemoteAudio-Setup.exe`** from [Releases](https://github.com/sepisoto
 On Windows 11 it also installs the virtual audio driver, and Windows may ask whether to trust **SignPath Foundation**, the driver’s publisher. Older Windows skips the driver and shares the normal sound output.
 
 ## Use
-1. On the PC with the sound, open **Share this PC (host)**. It shows its address and a 6-digit code.
+1. On the PC with the sound, open **Share this PC (host)**. On first run it shows its address and a 6-digit code, valid for 5 minutes.
 2. On the other PC, open **Connect to a PC**, then type the address and code.
-3. Next time, just press Enter at the address prompt. No code needed.
+3. Pairing then closes: the host accepts only paired PCs. The code is replaced by a random permanent key, so next time just press Enter at the address prompt.
+
+To add another PC, type `p` and press Enter in the host window.
 
 Optional on Windows 11: set **Virtual Audio Driver by MTT** as the host’s output to keep the host silent.
 
 | Option | Meaning |
 |---|---|
+| `ra-sender --pair` | Open pairing on start |
 | `ra-sender --forget` | Forget all paired PCs |
 | `ra-sender --list` / `--device <name>` | Pick which output to share |
 | `ra-receiver <host> --quality dynamic\|medium\|high` | Adaptive, ADPCM or raw PCM |

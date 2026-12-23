@@ -6,6 +6,7 @@ code() { grep -o 'ode: [0-9]*' sender.log | tail -1 | cut -c6-; }
 good=$(code); bad=000000; [ "$good" = "$bad" ] && bad=111111
 $H --code $bad --seconds 1 </dev/null && exit 1; sleep 3
 $H --code $good --seconds 3 --quality high </dev/null || exit 1; sleep 1
+$H --code $good --seconds 1 </dev/null && exit 1; sleep 1   # pairing must now be closed
 for q in medium dynamic; do $H --seconds 3 --quality $q </dev/null || exit 1; sleep 1; done
 $B/ra-sender --forget; $H --seconds 1 </dev/null && exit 1
 echo "e2e passed"
