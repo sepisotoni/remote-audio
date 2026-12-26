@@ -66,7 +66,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: release, path: out }
-      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "LAN audio: PCM, 80 ms receiver tray, per-user setup, sign-in launchers, LAN-scoped firewall and independent host repair. See README."
+      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "LAN audio PCM, 80 ms receiver tray, per-user setup, sign-in launchers, LAN-scoped firewall and independent host repair. See README."
         env: { GH_TOKEN: "${{ github.token }}" }
   installer:
     needs: release
