@@ -7,6 +7,7 @@
 #include <string>
 #include <cstdio>
 #include <cwchar>
+#include <cwctype>
 #include <vector>
 #include <algorithm>
 static HWND win;
@@ -34,8 +35,8 @@ static void start(){if(child)return;output.clear();status(L"Connecting");
   GetPrivateProfileStringW(section,L"host",L"",address,256,ini.c_str());
   GetPrivateProfileStringW(section,L"device",L"",device,512,ini.c_str());
   unsigned port=mic?47900:47899;unsigned ready=GetPrivateProfileIntW(section,L"ready",mic?0:1,ini.c_str());
-  std::wstring host=address, dev=device;
-  if(!ready||(mic&&dev.empty())||host.empty()||host.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")!=std::wstring::npos||host[0]==L'-'||port<1||port>65535||dev.find_first_of(L"\"\r\n")!=std::wstring::npos){
+  std::wstring host=address, dev=device;std::wstring low=dev;std::transform(low.begin(),low.end(),low.begin(),[](wchar_t c){return towlower(c);});bool micUnsafe=mic&&low.find(L"virtual")==std::wstring::npos&&low.find(L"cable")==std::wstring::npos&&!GetPrivateProfileIntW(section,L"feedbackConsent",0,ini.c_str());
+  if(micUnsafe||!ready||(mic&&dev.empty())||host.empty()||host.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")!=std::wstring::npos||host[0]==L'-'||port<1||port>65535||dev.find_first_of(L"\"\r\n")!=std::wstring::npos){
     status(L"Configure receiver");notify(L"Open RemoteAudio Settings from the Start menu.");return;
   }
   SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE}; HANDLE wr=nullptr;

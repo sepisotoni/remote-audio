@@ -57,6 +57,10 @@ The low-level sender/receiver CLI retains port 47800 when omitted. Explicit reco
 
 Build and tests: make test on Linux; make windows cross-compiles the native executables with mingw-w64; ./package.sh creates the installer payload and verifies the pinned driver archive SHA-256. Compile installer/setup.iss with Inno Setup on Windows. CI verifies pairing, simultaneous independent streams, PCM, fresh and upgraded installs, roles, retained/reset data, signatures and uninstall before publishing.
 
+### Reference performance
+
+The original direct-LAN two-machine setup successfully carried 6,985 PCM packets in a 35-second test with no loss, drops or underruns after selecting the virtual recording endpoint. A separate digital end-to-end marker test measured 216–227 ms across 11 valid trials (median 219.263 ms; excludes the Bluetooth acoustic delay). Actual latency depends on capture, buffers, playback and hardware.
+
 ### Security
 
 AES-256-GCM control/data with ephemeral ECDH plus pairing code/token. This is a custom unaudited protocol, not TLS/PAKE; a host impersonator during pairing could derive the code. Use a trusted LAN/VPN and do not forward ports to the internet. Firewall rules are limited to LocalSubnet. Tokens are stored locally unencrypted.

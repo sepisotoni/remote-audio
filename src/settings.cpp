@@ -5,7 +5,7 @@
 #include <cwctype>
 #include <fstream>
 using namespace ra;
-enum { TAB=100, ENABLED, RENDER, INPUT, CONSENT, FOLLOW, BIND, ADDRESS, CODE, SAVE, PAIR, STOP, PRIVACY, STATUS };
+enum { TAB=100, ENABLED, RENDER, CTRL_INPUT, CONSENT, FOLLOW, BIND, ADDRESS, CODE, SAVE, PAIR, STOP, PRIVACY, STATUS };
 struct Page {bool host,mic;const wchar_t* title;};
 static std::vector<Page> pages;
 static HWND win,tab,enabled,render,input,consent,follow,bind,address,code,status;
@@ -26,8 +26,8 @@ static void show_page(){for(auto h:controls)DestroyWindow(h);controls.clear();en
  label(p.mic?(p.host?L"Microphone is separate from computer audio. It is OFF until you explicitly enable it.":L"Receive the microphone separately. Choose a dedicated output to avoid feedback."):(p.host?L"Forward sound from this PC's apps and desktop.":L"Listen to another computer using 48 kHz lossless PCM."),24,y,600,35);y+=38;
  enabled=checkbox(ENABLED,y,p.mic?L"Enable microphone stream (opt-in)":L"Enable computer audio stream",read(sec,L"ready",p.mic?L"0":L"1")==L"1");y+=32;
  if(p.host){
-  if(!p.mic){label(L"Computer audio output (render endpoint)",24,y);y+=22;render=combo(RENDER,y,eRender,L"Windows default output",read(sec,L"device"));y+=36;label(L"Advanced: virtual cable recording endpoint, when loopback is silent",24,y);y+=22;input=combo(INPUT,y,eCapture,L"None - use render loopback",read(sec,L"input"),true);y+=36;}
-  else{label(L"Microphone / recording endpoint (nothing selected automatically)",24,y);y+=22;input=combo(INPUT,y,eCapture,L"Select a recording endpoint...",read(sec,L"input"));y+=36;}
+  if(!p.mic){label(L"Computer audio output (render endpoint)",24,y);y+=22;render=combo(RENDER,y,eRender,L"Windows default output",read(sec,L"device"));y+=36;label(L"Advanced: virtual cable recording endpoint, when loopback is silent",24,y);y+=22;input=combo(CTRL_INPUT,y,eCapture,L"None - use render loopback",read(sec,L"input"),true);y+=36;}
+  else{label(L"Microphone / recording endpoint (nothing selected automatically)",24,y);y+=22;input=combo(CTRL_INPUT,y,eCapture,L"Select a recording endpoint...",read(sec,L"input"));y+=36;}
   consent=checkbox(CONSENT,y,L"I explicitly allow capture from the selected recording endpoint",read(sec,L"capturePermission")==L"1");y+=30;
   button(PRIVACY,24,y,210,L"Windows recording privacy");y+=38;
   if(!p.mic){follow=checkbox(FOLLOW,y,L"Follow hardware volume of selected render endpoint (if supported)",read(sec,L"followVolume")==L"1");y+=30;}

@@ -124,10 +124,10 @@ begin
   GetWindowsVersionEx(V);
   DriverSupported := V.Build >= 22000;
   Existing := RegQueryStringValue(HKLM64, 'Software\RemoteAudio', 'Role', OldRole) or FileExists(ExpandConstant('{autopf}\RemoteAudio\ra-sender.exe'));
-  RolePage := CreateInputOptionPage(wpSelectDir, 'Choose how to use RemoteAudio', 'Select the role of this computer.', 'Computer audio and microphone are configured separately. Microphone is optional and never enabled automatically.', True, False);
-  RolePage.Add('Send sound from this PC - share apps and desktop audio over the LAN');
-  RolePage.Add('Listen to another PC - receive audio on your own speakers or headphones');
-  RolePage.Add('Both - send and receive on this computer');
+  RolePage := CreateInputOptionPage(wpSelectDir, 'Choose how to use RemoteAudio', 'Select the role of this computer.', 'Send shares this PC’s audio; Listen plays audio from another PC; Both enables both roles. Microphone is a separate, optional stream.', True, False);
+  RolePage.Add('Send sound from this PC');
+  RolePage.Add('Listen to another PC');
+  RolePage.Add('Both');
   OldRole := Lowercase(ExpandConstant('{param:ROLE|'+GetPreviousData('Role', OldRole)+'}'));
   if OldRole = 'host' then RolePage.SelectedValueIndex := 0
   else if OldRole = 'both' then RolePage.SelectedValueIndex := 2
