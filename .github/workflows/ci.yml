@@ -63,5 +63,7 @@ jobs:
           if($LASTEXITCODE){throw 'Draft creation failed'}
           & ./install.ps1 -Tag $env:GITHUB_REF_NAME -Role receiver -Silent -NoDriver -NoStart
           if(!(Test-Path "$env:ProgramFiles\RemoteAudio\RemoteAudioSettings.exe")){throw 'One-line setup failed'}
-          gh release edit $env:GITHUB_REF_NAME --draft=false --repo $env:GITHUB_REPOSITORY
+          $draft=gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json | Where-Object {$_.draft -and $_.tag_name -eq $env:GITHUB_REF_NAME} | Select-Object -First 1
+          if(!$draft){throw 'Draft release not found'}
+          gh api --method PATCH "repos/$env:GITHUB_REPOSITORY/releases/$($draft.id)" -F draft=false --silent
           if($LASTEXITCODE){throw 'Could not publish release'}

@@ -1,0 +1,34 @@
+name: Verify existing release draft
+on:
+  workflow_dispatch:
+    inputs:
+      draft_id:
+        description: 'Authenticated draft release ID'
+        required: true
+        type: string
+      tag:
+        description: 'Existing release tag'
+        required: true
+        type: string
+jobs:
+  test-and-publish:
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test exact draft artifact using one-line installer
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ inputs.draft_id }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if($env:DRAFT_ID -notmatch '^\d+$' -or $env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+$'){throw 'Invalid draft identifiers'}
+          $r=gh api "repos/$env:GITHUB_REPOSITORY/releases/$env:DRAFT_ID" | ConvertFrom-Json
+          if(!$r.draft -or $r.tag_name -ne $env:RELEASE_TAG){throw 'Draft mismatch'}
+          & ./install.ps1 -Tag $env:RELEASE_TAG -Role receiver -Silent -NoDriver -NoStart
+          if(!(Test-Path "$env:ProgramFiles\RemoteAudio\RemoteAudioSettings.exe") -or !(Test-Path "$env:ProgramFiles\RemoteAudio\LANAudio.exe") -or (Test-Path "$env:ProgramFiles\RemoteAudio\ra-sender.exe")){throw 'One-line role-aware setup did not verify'}
+          if((Get-ItemProperty 'HKLM:\Software\RemoteAudio').Role -ne 'receiver'){throw 'Incorrect installed role'}
+          gh api --method PATCH "repos/$env:GITHUB_REPOSITORY/releases/$env:DRAFT_ID" -F draft=false --silent
+          if($LASTEXITCODE){throw 'Could not publish tested draft'}

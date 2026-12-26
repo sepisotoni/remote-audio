@@ -5,7 +5,12 @@ $ErrorActionPreference='Stop'
 $headers=@{'User-Agent'='remote-audio'}
 if($env:GH_TOKEN){$headers.Authorization="Bearer $env:GH_TOKEN"}
 $endpoint=if($Tag){'tags/'+[Uri]::EscapeDataString($Tag)}else{'latest'}
-$rel=Invoke-RestMethod -Headers $headers "https://api.github.com/repos/sepisotoni/remote-audio/releases/$endpoint"
+try{$rel=Invoke-RestMethod -Headers $headers "https://api.github.com/repos/sepisotoni/remote-audio/releases/$endpoint"}catch{
+    # GitHub hides draft releases from the tag endpoint, even for authenticated CI.
+    if(!$Tag -or !$env:GH_TOKEN -or [int]$_.Exception.Response.StatusCode -ne 404){throw}
+    $rel=Invoke-RestMethod -Headers $headers 'https://api.github.com/repos/sepisotoni/remote-audio/releases?per_page=100'|Where-Object {$_.draft -and $_.tag_name -eq $Tag}|Select-Object -First 1
+    if(!$rel){throw 'Requested release was not found.'}
+}
 $asset=$rel.assets|Where-Object name -eq 'RemoteAudio-Setup.exe'|Select-Object -First 1
 if(!$asset){throw 'No Windows Setup executable in the selected release.'}
 $tmp=Join-Path $env:TEMP ("RemoteAudio-Setup-"+[Guid]::NewGuid().ToString('N')+".exe")
