@@ -2,20 +2,28 @@
 #include "adpcm.h"
 #include "audio.h"
 #include "pairing.h"
+#include "endpoint_gain.h"
+#include "udp_session.h"
 #include <atomic>
 #include <iostream>
 #include <atomic>
 int main(int argc,char** argv){
   setvbuf(stdout,nullptr,_IONBF,0); net_init();
-  std::string dev; int port=47800; bool tone=false, pair=false;
+  std::string dev, input, cfg, log, bind_ip; int port=47800; bool tone=false, pair=false, follow_volume=false;
   for(int i=1;i<argc;i++){ std::string a=argv[i];
-    if(a=="--port"&&i+1<argc) port=atoi(argv[++i]); else if(a=="--device"&&i+1<argc) dev=argv[++i]; else if(a=="--tone") tone=true; else if(a=="--pair") pair=true;
+    if(a=="--port"&&i+1<argc) port=atoi(argv[++i]); else if(a=="--device"&&i+1<argc) dev=argv[++i]; else if(a=="--input"&&i+1<argc) input=argv[++i]; else if(a=="--config"&&i+1<argc) { cfg=argv[++i];
+#ifdef _WIN32
+      if(_putenv_s("RA_CONFIG",cfg.c_str())) return 1;
+#else
+      if(setenv("RA_CONFIG",cfg.c_str(),1)) return 1;
+#endif
+    } else if(a=="--log"&&i+1<argc) log=argv[++i]; else if(a=="--bind"&&i+1<argc) bind_ip=argv[++i]; else if(a=="--follow-volume") follow_volume=true; else if(a=="--tone") tone=true; else if(a=="--pair") pair=true;
     else if(a=="--forget"){ save_pairs("paired-clients",{}); puts("Forgot all paired devices."); return 0; }
 #ifdef _WIN32
-    else if(a=="--list"){ find_device("",true); return 0; }
+    else if(a=="--list"){ find_device("",true); return 0; } else if(a=="--list-inputs"){ find_device("",true,eCapture); return 0; }
 #endif
-    else { puts("ra-sender [--port 47800] [--device <name>] [--list] [--pair] [--forget] [--tone]"); return 1; } }
-  sockaddr_in me{}; me.sin_family=AF_INET; me.sin_port=htons((uint16_t)port);
+    else { puts("ra-sender [--port 47800] [--device <render name>] [--input <capture name>] [--list] [--list-inputs] [--pair] [--forget] [--tone]"); return 1; } }
+  if(!log.empty()){ if(!freopen(log.c_str(),"w",stdout)) return 1; setvbuf(stdout,nullptr,_IONBF,0); } if(port<1||port>65535) return 1; sockaddr_in me{}; me.sin_family=AF_INET; me.sin_port=htons((uint16_t)port); if(!bind_ip.empty() && inet_pton(AF_INET,bind_ip.c_str(),&me.sin_addr)!=1){puts("Invalid bind address.");return 1;}
   sock_t ls=socket(AF_INET,SOCK_STREAM,0); int one=1;
 #ifndef _WIN32
   setsockopt(ls,SOL_SOCKET,SO_REUSEADDR,&one,sizeof one);
@@ -40,7 +48,8 @@ int main(int argc,char** argv){
     if(pairing&&Clock::now()>expires){ pairing=false; puts("Pairing code expired. Type p and press Enter for a new one."); }
     if(ready<=0) continue;
     c.s=accept(ls,nullptr,nullptr); if(c.s==INVALID_SOCKET) continue;
-    setsockopt(c.s,IPPROTO_TCP,TCP_NODELAY,(char*)&one,sizeof one); sock_timeout(c.s,5000);
+    unsigned stale=drain_stale_udp(us); if(stale) printf("Discarded %u stale UDP hello packets.\n",stale);
+    setsockopt(c.s,IPPROTO_TCP,TCP_NODELAY,(char*)&one,sizeof one); sock_timeout(c.s,15000);
     uint8_t hello[101]; Bytes salt(32),pub,secret; Keys k; Ecdh e;
     if(!recv_all(c.s,hello,101)||memcmp(hello,"RA02",4)||(hello[4]!='C'&&hello[4]!='T')||!random_bytes(salt.data()+16,16)||!e.generate(pub)){ sock_close(c.s); continue; }
     bool with_code=hello[4]=='C'; std::string id=hex(Bytes(hello+5,hello+21)); memcpy(salt.data(),hello+21,16);
@@ -50,7 +59,7 @@ int main(int argc,char** argv){
     c.tx=k.ctl_s2c; c.rx=k.ctl_c2s;
     uint8_t t; Bytes b;
     // The client proves it knows the code or token before the host sends anything encrypted.
-    if(!c.recv_pdu(t,b)||t!=SNDC_FORMATS){ puts("Rejected a connection (wrong code)."); sock_close(c.s);
+    if(!c.recv_pdu(t,b)||t!=SNDC_FORMATS){ puts("Authentication failed or timed out."); sock_close(c.s);
       std::this_thread::sleep_for(std::chrono::seconds(2));
       if(with_code&&++failures>=3){ pairing=false; puts("Too many wrong codes. Pairing closed."); }
       continue; }
@@ -66,14 +75,21 @@ int main(int argc,char** argv){
       if(n>8){ uint64_t ctr=get32(d)|(uint64_t)get32(d+4)<<32; got=k.udp_c2s.open(ctr,d+8,n-8,p); } }
     if(!got){ puts("No UDP from receiver (firewall?)"); sock_close(c.s); continue; }
     Capture cap; cap.tone=tone;
-    if(!cap.open(dev)){ puts("Cannot open capture device."); c.send_pdu(SNDC_CLOSE); sock_close(c.s); continue; }
+    if(!cap.open(dev,input)){ puts("Cannot open capture device; verify endpoint name and recording access."); c.send_pdu(SNDC_CLOSE); sock_close(c.s); continue; }
+    #ifdef _WIN32
+    EndpointGain master;
+    if(follow_volume && !tone && !master.open(dev)){puts("Cannot read hardware endpoint volume; refusing unattenuated playback."); c.send_pdu(SNDC_CLOSE);sock_close(c.s);continue;}
+#endif
     puts("Receiver connected.");
     sock_timeout(c.s,0);
     std::atomic<bool> alive{true}; std::atomic<uint32_t> acked{0};
     std::thread rd([&]{ uint8_t t; Bytes b; while(c.recv_pdu(t,b)){ if(t==SNDC_WAVECONFIRM&&b.size()==4) acked=get32(b.data()); else if(t==SNDC_CLOSE) break; } alive=false; });
-    int16_t pcm[SAMPLES]; adpcm::State st[2]; uint32_t seq=0; uint64_t ctr=0; bool low=q==Q_MEDIUM; int good=0;
+    AudioThread scheduling; int16_t pcm[SAMPLES]; adpcm::State st[2]; uint32_t seq=0; uint64_t ctr=0; bool low=q==Q_MEDIUM; int good=0;
     while(alive){
       bool dead=false; if(!cap.read(pcm,dead)){ if(dead){ puts("Capture device lost."); break; } continue; }
+      #ifdef _WIN32
+      if(follow_volume && !tone && !master.process(pcm)){puts("Endpoint volume device lost.");break;}
+#endif
       if(q==Q_DYNAMIC){ int32_t behind=(int32_t)(seq-acked.load());
         if(behind>60){ low=true; good=0; } else if(behind<20){ if(++good>1000) low=false; } else good=0; }
       bool ad=(low&&has_ad)||!has_pcm;

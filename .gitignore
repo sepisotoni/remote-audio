@@ -6,3 +6,10 @@ build/
 *.key
 *.pfx
 *.pem
+*.log
+pairing/
+paired-hosts
+paired-clients
+identity
+receiver.ini
+host.json

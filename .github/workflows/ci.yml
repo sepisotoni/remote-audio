@@ -45,18 +45,18 @@ jobs:
             note ("signature: " + (Get-AuthenticodeSignature ./pkg/driver/virtualaudiodriver.cat).Status)
             $d = ./pkg/ra-driver.exe install ./pkg/driver/VirtualAudioDriver.inf | Out-String
             note ("ra-driver: " + $d + " exit " + $LASTEXITCODE)
-            $out = ./pkg/setup.ps1 *>&1 | Out-String
+            $out = ./pkg/setup.ps1 -InstallVirtualDriver *>&1 | Out-String
             note ($out -replace "`r?`n", " | ")
             Get-PnpDevice | Where-Object FriendlyName -like '*MTT*' | ForEach-Object { note "device: $($_.Status) $($_.Class) $($_.FriendlyName)" }
             Start-Service audiosrv; Start-Sleep 5
             $l = & "$env:ProgramFiles\RemoteAudio\ra-sender.exe" --list | Out-String
             note ("outputs: " + ($l -replace "`r?`n", " | "))
-            & "$env:ProgramFiles\RemoteAudio\uninstall.ps1"
+            & "$env:ProgramFiles\RemoteAudio\uninstall.ps1" -RemoveDriver
             $i = Start-Process ./rel/RemoteAudio-Setup.exe -ArgumentList '/S' -Wait -PassThru
             if ($i.ExitCode -ne 0) { throw "Setup.exe exit $($i.ExitCode)" }
-            if (-not (Get-PnpDevice -PresentOnly | Where-Object FriendlyName -like 'Virtual Audio Driver*')) { throw 'Setup.exe did not install the driver' }
+            if (-not (Test-Path "$env:ProgramFiles\RemoteAudio\LANAudio.exe")) { throw 'Setup.exe did not install the tray' }
             note "Setup.exe silent install ok"
-            & "$env:ProgramFiles\RemoteAudio\uninstall.ps1"
+            & "$env:ProgramFiles\RemoteAudio\uninstall.ps1" -RemoveDriver
           } catch { Write-Host "::error::$($_.Exception.Message) $out"; exit 1 }
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -66,7 +66,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: release, path: out }
-      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "Early release. Code pairing; one installer with the driver included (driver used on Windows 11 only). Real audio capture/playback on Windows is not yet tested. See README."
+      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "LAN audio: PCM, 80 ms receiver tray, per-user setup, sign-in launchers, LAN-scoped firewall and independent host repair. See README."
         env: { GH_TOKEN: "${{ github.token }}" }
   installer:
     needs: release
@@ -85,6 +85,6 @@ jobs:
         timeout-minutes: 5
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          irm -Headers @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github.raw'} https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/install.ps1 | iex
-          if (-not (Test-Path "$env:ProgramFiles\RemoteAudio\ra-receiver.exe")) { throw 'not installed' }
+          & ([scriptblock]::Create((irm -Headers @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github.raw'} "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/install.ps1?ref=$env:GITHUB_REF_NAME"))) -Tag $env:GITHUB_REF_NAME
+          if (-not (Test-Path "$env:ProgramFiles\RemoteAudio\LANAudio.exe")) { throw 'not installed' }
           Write-Host "::notice::one-line install ok"

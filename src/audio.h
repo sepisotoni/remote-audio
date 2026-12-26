@@ -13,6 +13,10 @@ struct Pacer {
 #include <initguid.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
+#include <avrt.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "avrt.lib")
+#endif
 #include <functiondiscoverykeys_devpkey.h>
 #ifndef AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
 #define AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM 0x80000000
@@ -22,12 +26,12 @@ struct Pacer {
 #endif
 inline std::wstring wide(const std::string& s){ int n=MultiByteToWideChar(CP_UTF8,0,s.c_str(),-1,nullptr,0); std::wstring w(n,0); MultiByteToWideChar(CP_UTF8,0,s.c_str(),-1,&w[0],n); w.resize(n-1); return w; }
 // name empty = default output device; otherwise first output whose name contains it. list=true prints them.
-inline IMMDevice* find_device(const std::string& name,bool list=false){
+inline IMMDevice* find_device(const std::string& name,bool list=false,EDataFlow flow=eRender){
   CoInitializeEx(nullptr,COINIT_MULTITHREADED);
   IMMDeviceEnumerator* e=nullptr; if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,__uuidof(IMMDeviceEnumerator),(void**)&e))) return nullptr;
   IMMDevice* found=nullptr;
-  if(name.empty()&&!list) e->GetDefaultAudioEndpoint(eRender,eConsole,&found);
-  else { IMMDeviceCollection* c=nullptr; UINT n=0; if(SUCCEEDED(e->EnumAudioEndpoints(eRender,DEVICE_STATE_ACTIVE,&c))) c->GetCount(&n);
+  if(name.empty()&&!list) e->GetDefaultAudioEndpoint(flow,eConsole,&found);
+  else { IMMDeviceCollection* c=nullptr; UINT n=0; if(SUCCEEDED(e->EnumAudioEndpoints(flow,DEVICE_STATE_ACTIVE,&c))) c->GetCount(&n);
     for(UINT i=0;i<n&&!found;i++){ IMMDevice* d; c->Item(i,&d); IPropertyStore* p; d->OpenPropertyStore(STGM_READ,&p); PROPVARIANT v; PropVariantInit(&v); p->GetValue(PKEY_Device_FriendlyName,&v);
       if(list) wprintf(L"  %ls\n",v.pwszVal);
       if(!list && v.pwszVal && wcsstr(v.pwszVal,wide(name).c_str())) found=d; else d->Release();
@@ -35,15 +39,25 @@ inline IMMDevice* find_device(const std::string& name,bool list=false){
     if(c) c->Release(); }
   e->Release(); return found;
 }
+inline std::wstring output_name(const std::string& name){
+  IMMDevice* d=find_device(name); if(!d) return L"";
+  std::wstring result; IPropertyStore* p=nullptr;
+  if(SUCCEEDED(d->OpenPropertyStore(STGM_READ,&p)) && p){
+    PROPVARIANT v; PropVariantInit(&v);
+    if(SUCCEEDED(p->GetValue(PKEY_Device_FriendlyName,&v)) && v.vt==VT_LPWSTR && v.pwszVal) result=v.pwszVal;
+    PropVariantClear(&v); p->Release();
+  }
+  d->Release(); return result;
+}
 struct Wasapi {
   IAudioClient* client=nullptr; IAudioCaptureClient* cap=nullptr; IAudioRenderClient* ren=nullptr;
   std::vector<int16_t> pending; UINT32 size=0;
-  bool open(const std::string& name,bool capture){
-    IMMDevice* d=find_device(name); if(!d) return false;
+  bool open(const std::string& name,bool capture,bool input=false){
+    IMMDevice* d=find_device(name,false,input?eCapture:eRender); if(!d) return false;
     if(FAILED(d->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,(void**)&client))) return false;
     d->Release();
     WAVEFORMATEX f{WAVE_FORMAT_PCM,CHANNELS,RATE,RATE*4,4,16,0};
-    DWORD flags=AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY|(capture?AUDCLNT_STREAMFLAGS_LOOPBACK:0);
+    DWORD flags=AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY|(capture&&!input?AUDCLNT_STREAMFLAGS_LOOPBACK:0);
     if(FAILED(client->Initialize(AUDCLNT_SHAREMODE_SHARED,flags,capture?1000000:400000,0,&f,nullptr))) return false;
     client->GetBufferSize(&size);
     HRESULT h=capture?client->GetService(__uuidof(IAudioCaptureClient),(void**)&cap):client->GetService(__uuidof(IAudioRenderClient),(void**)&ren);
@@ -67,15 +81,25 @@ struct Wasapi {
 };
 #endif
 
+struct AudioThread {
+#ifdef _WIN32
+  HANDLE handle=nullptr;
+  AudioThread(){DWORD index=0;handle=AvSetMmThreadCharacteristicsW(L"Audio",&index);}
+  ~AudioThread(){if(handle)AvRevertMmThreadCharacteristics(handle);}
+#else
+  AudioThread()=default;
+#endif
+};
 struct Capture {
   bool tone=false; double ph=0; Pacer pace;
 #ifdef _WIN32
   Wasapi w;
-  bool open(const std::string& dev){ return tone || w.open(dev,true); }
+  bool open(const std::string& dev,const std::string& input={}){ return tone || (input.empty()?w.open(dev,true):w.open(input,true,true)); }
   bool read(int16_t* o,bool& dead){ if(!tone) return w.read(o,dead); gen(o); return true; }
 #else
   FILE* f=nullptr;
-  bool open(const std::string& dev){
+  bool open(const std::string& dev,const std::string& input={}){
+    if(!input.empty()) return false;
     if(tone) return true;
     std::string d=dev.empty()?"remote_audio.monitor":dev;
     for(char c:d) if(!isalnum((unsigned char)c)&&!strchr("._-",c)) return false;   // goes into a shell command
