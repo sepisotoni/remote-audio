@@ -6,9 +6,15 @@
 #include <iostream>
 #include <atomic>
 static int run(int argc,char** argv){
-  std::string code, host, dev; int port=47800, secs=0, target=8; uint8_t q=Q_DYNAMIC; bool null=false, safe_local=false, force_pair=false;
+  std::string code, host, dev; int port=47800, secs=0, target=8; uint8_t q=Q_DYNAMIC; bool null=false, safe_local=false, force_pair=false, pair_only=false;
   for(int i=1;i<argc;i++){ std::string a=argv[i];
-    if(a=="--code"&&i+1<argc) code=argv[++i]; else if(a=="--port"&&i+1<argc) port=atoi(argv[++i]);
+    if(a=="--code"&&i+1<argc) code=argv[++i]; else if(a=="--pair-only") pair_only=true; else if(a=="--config"&&i+1<argc){std::string cfg=argv[++i];
+#ifdef _WIN32
+if(_putenv_s("RA_CONFIG",cfg.c_str()))return 1;
+#else
+if(setenv("RA_CONFIG",cfg.c_str(),1))return 1;
+#endif
+} else if(a=="--port"&&i+1<argc) port=atoi(argv[++i]);
     else if(a=="--device"&&i+1<argc) dev=argv[++i]; else if(a=="--buffer"&&i+1<argc) target=atoi(argv[++i])/5;
     else if(a=="--seconds"&&i+1<argc) secs=atoi(argv[++i]); else if(a=="--prompt-code") force_pair=true; else if(a=="--null") null=true; else if(a=="--safe-local") safe_local=true;
     else if(a=="--quality"&&i+1<argc){ std::string v=argv[++i]; q=v=="high"?Q_HIGH:v=="medium"?Q_MEDIUM:Q_DYNAMIC; }
@@ -36,7 +42,7 @@ static int run(int argc,char** argv){
   hello.insert(hello.end(),salt.begin(),salt.begin()+16); hello.insert(hello.end(),pub.begin(),pub.end());
   uint8_t r[81];
   if(!send_all(c.s,hello.data(),hello.size())||!recv_all(c.s,r,81)){ puts("Host closed the connection."); return 1; }
-  if(r[0]==2){ puts("The host is not accepting new devices. On the host, type p and press Enter."); return 1; }
+  if(r[0]==2){ puts("The host is not accepting new devices. Open pairing on the matching host stream."); return 1; }
   if(r[0]){ puts("The host no longer knows this PC. Run with --code to pair again; saved token retained."); return 1; }
   memcpy(salt.data()+16,r+1,16);
   if(!e.agree(Bytes(r+17,r+81),secret)||!make_keys(hex(secret)+":"+(with_code?code:hosts[host]),salt,k)) return 1;
@@ -45,6 +51,7 @@ static int run(int argc,char** argv){
   if(!c.send_pdu(SNDC_FORMATS,{FMT_PCM,FMT_ADPCM})||!c.recv_pdu(t,b)||t!=SNDC_FORMATS){ puts(with_code?"Pairing failed. Check the code.":"Authentication failed or timed out; saved pairing retained. Retry, or use --prompt-code to pair again."); return 1; }
   if(with_code){ if(!c.recv_pdu(t,b)||t!=SNDC_PAIR||b.size()!=32) return 1; hosts[host]=hex(b); save_pairs("paired-hosts",hosts); puts("Paired. No code needed next time."); }
   save_pairs("last",{{"host",host}});
+  if(pair_only){c.send_pdu(SNDC_CLOSE);sock_shutdown(c.s);return 0;}
   if(!c.send_pdu(SNDC_QUALITYMODE,{q})||!c.recv_pdu(t,b)||t!=SNDC_TRAINING||!c.send_pdu(SNDC_TRAINING,b)){ puts("Handshake failed."); return 1; }
   #ifdef _WIN32
   if(safe_local && !null){auto name=output_name(dev); if(name.empty() || name.find(L"Remote Audio")!=std::wstring::npos){puts("Playback endpoint changed to RDP; stopped safely.");return 3;}}
@@ -65,7 +72,7 @@ static int run(int argc,char** argv){
       std::vector<int16_t> pcm(SAMPLES);
       if(body[8]==FMT_PCM&&body.size()==9+SAMPLES*2) memcpy(pcm.data(),&body[9],SAMPLES*2);
       else if(body[8]!=FMT_ADPCM||!adpcm::decode(&body[9],body.size()-9,pcm.data())) continue;
-      if(body[8]==FMT_PCM) ++pcm_packets; else ++adpcm_packets; for(int16_t v:pcm){ int a=v<0?-(int)v:(int)v; if(a>peak) peak=a; if(v) ++nonzero; energy+=(double)v*v; ++samples; } uint32_t seq=get32(body.data()); ++packets; j.push(seq,std::move(pcm));
+      if(body[8]==FMT_PCM) ++pcm_packets; else ++adpcm_packets; for(int16_t v:pcm){ int a=v<0?-(int)v:(int)v; if(a>peak) peak=a; if(v) ++nonzero; energy+=(double)v*v; ++samples; } uint32_t seq=get32(body.data()); if(++packets==1)puts("Audio packet stream active."); j.push(seq,std::move(pcm));
       if(seq==1 || seq%4==0){ Bytes a; put32(a,seq); c.send_pdu(SNDC_WAVECONFIRM,a); }
     }
   });

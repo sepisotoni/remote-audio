@@ -1,54 +1,66 @@
-# remote-audio
+# RemoteAudio
 
-Forward a PC's audio over your LAN, with no remote desktop session required.
+Forward computer sound and, optionally, a separately configured microphone over your own LAN. No remote desktop session or cloud relay required.
 
-- Windows host and Windows tray receiver; Linux sender also supported.
-- WASAPI loopback capture and local playback, 48 kHz / 16-bit stereo.
-- Default Windows tray settings: lossless PCM over encrypted UDP, 80 ms jitter buffer; TCP control and saved pairing.
-- No cloud relay, no background console on the receiving computer. Reconnect from the notification area, or independently restart the host from its desktop shortcut.
+- 48 kHz / 16-bit stereo, encrypted UDP with TCP control, default lossless PCM and 80 ms jitter buffer.
+- Independent computer audio and opt-in microphone streams, separately paired and routed.
+- Lightweight native Windows tray, independent host recovery, and a native settings window that only runs when open.
+- Supports Windows 10/Server 2019 onward on x64; bundled signed virtual audio driver is offered by default on supported Windows 11/Server 2025 sending installations. Linux sender remains available.
 
-## Install both Windows PCs
+## Install
 
-Open **Administrator PowerShell** and run:
+Download the single **[RemoteAudio-Setup.exe](https://github.com/sepisotoni/remote-audio/releases/latest)** release, or run from PowerShell:
 
-```powershell
+~~~powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/sepisotoni/remote-audio/main/install.ps1)))
-```
+~~~
 
-Alternatively download `RemoteAudio-Setup.exe` from [Releases](https://github.com/sepisotoni/remote-audio/releases/latest). The app is unsigned, so Windows may show SmartScreen. Review the script before running it. Installation does not install a virtual driver unless explicitly requested; use an existing output or install a trusted compatible virtual audio device. The included, signed MTT driver is optional on supported Windows 11/Server 2025 builds:
+Setup opens a role selection: **Send sound from this PC**, **Listen to another PC**, or **Both**. Relaunch Setup to change the role, keeping or explicitly resetting saved settings and pairing. It installs only the binaries for the chosen roles, removes obsolete installer launchers, and configures LAN-only firewall rules on sending PCs. The virtual driver is optional (recommended on supported sending systems); its catalog signature, expected publisher and Windows compatibility are verified before installation. No microphone privacy setting is changed automatically.
 
-```powershell
-& "$env:ProgramFiles\RemoteAudio\setup.ps1" -InstallVirtualDriver
-```
+The app installer itself is unsigned; Windows SmartScreen may warn. Review the script/release before running it. Advanced installation: pass -Role host, receiver or both; -Silent, -NoDriver, -ResetConfig and -NoStart to the command script. GUI setup accepts /ROLE=host, /ROLE=receiver, /ROLE=both, /NODRIVER, /RESETCONFIG, /NOSTART, and Inno's normal silent switches.
 
-### First-time setup
+## Configure computer audio
 
-1. On the sending PC, open **Configure LAN Audio Host** from the Start menu. Choose the actual output receiving application audio, e.g. the speakers or a virtual cable selected in Windows Sound. Blank uses the current default. If virtual-cable render loopback delivers silence, choose its recording side (e.g. CABLE Output) as the optional recording endpoint. Windows must allow desktop apps to access recording endpoints in Privacy settings; the installer never changes this setting. Do not select a physical microphone unless intended. Optionally bind to the host's LAN IPv4. Enable hardware endpoint volume following only on a verified device that supports it; otherwise normal WASAPI capture is sufficient.
-2. On the listening PC, open **Configure LAN Audio Receiver**. Enter the host's LAN address and the six-digit pairing code from the host. Leave playback blank to follow Windows' default output, or pick a specific local playback device.
-3. Close the host pairing console after pairing and open **Repair LAN Audio Host** on its desktop. It launches the sender hidden. Both configured sides start automatically on their respective user's sign-in. The receiver tray opens the local volume mixer, reconnects or stops audio. The host repair does not need the receiver or SSH.
+1. Open **RemoteAudio Settings** on the sending computer. Choose **Send computer audio**, the actual Windows render endpoint, and **Generate pairing code**. Blank/default render follows Windows' default output. If virtual cable loopback is silent, explicitly select its *virtual recording side* in the advanced capture dropdown and tick the capture permission box. Windows recording privacy must allow desktop-app access when using recording endpoints; the app does not change it.
+2. On the listening computer, select **Listen to another PC**. Enter the host address and matching six-digit code, choose your output and click **Pair and connect**.
+3. The tray handles reconnect, start/stop and the local volume mixer. The sender's **Repair LAN Audio Host** desktop shortcut restarts the configured host streams directly, with no dependency on the listening PC or SSH.
 
-The firewall only permits TCP/UDP port **47899** from LocalSubnet, including directly connected LAN interfaces classified Public. Do not forward this port to the internet.
+Configured enabled streams start at sign-in. The settings process exits normally when closed; there is no persistent settings service or console. Pairing code is only needed the first time, and tokens remain local.
 
-### If connected but silent
+## Separate microphone forwarding (off by default)
 
-- Play audio on the host and confirm the actual app's output is the endpoint selected during host configuration. Windows per-app output routing can override its default. If the cable output meter shows signal but loopback is silent, configure its recording endpoint explicitly and check Windows recording privacy permissions.
-- Select the desired speakers/headphones on the receiver and check its Windows volume mixer. Reconnect from the LAN Audio tray to pick up output changes.
-- Run **Repair LAN Audio Host** locally; if routing changed, rerun **Configure LAN Audio Host**.
-- Sender log: `%LOCALAPPDATA%\RemoteAudio\sender.log`; receiver tray log: `%LOCALAPPDATA%\RemoteAudio\tray-status.log`. A TCP connection does not prove that audio samples are being captured or played.
-- To pair again, use **Pair a new receiver** on the host and **Configure LAN Audio Receiver** on the receiving PC.
+The computer-audio stream uses TCP/UDP port 47899; the optional microphone stream uses 47900 with **different pairing files and output routing**. Enabling microphone does not replace or stop computer audio.
 
-Local config and pairing files stay in each user's LocalAppData, not GitHub. On uninstall run `& "$env:ProgramFiles\RemoteAudio\uninstall.ps1"` as administrator (settings retained; optional `-RemoveDriver`).
+- On the sender, choose **Send microphone**, explicitly enable it, select the intended recording endpoint and give capture consent. Generate its own code. No physical microphone is ever auto-selected. Windows recording-access permission is required and remains under your control.
+- On the receiver, choose **Receive microphone**, explicitly enable it and select a dedicated playback endpoint before pairing with the microphone's code. A virtual cable is recommended for passing the stream into voice/chat apps. Set that application's input to the cable's corresponding recording endpoint. Use a separate compatible virtual cable/device rather than the one already used for desktop audio if they must stay isolated.
+- Avoid routing the microphone to physical speakers next to the sending microphone; this can create feedback. Physical output requires an explicit feedback acknowledgment. No microphone process, tray or sign-in link runs unless configured and enabled.
 
-### CLI / development
+## Troubleshooting
 
-`ra-sender --list` lists Windows outputs; --list-inputs lists recording endpoints. `ra-sender --port 47899 --device "<name>" --pair` opens a pairing session; --input "<recording device>" captures directly from a selected recording endpoint instead of render loopback; `--bind <IPv4>` limits listening interfaces; `--follow-volume` applies supported hardware endpoint attenuation. `ra-receiver <host> --port 47899 --quality high --buffer 80 --safe-local` uses PCM; `--quality medium|dynamic` enables ADPCM or adaptation. Use `--null --seconds 5` for a test without playback. Low-level CLI retains port 47800 when omitted; the packaged Windows launchers consistently use 47899.
+- **Connected but silent:** confirm the sending application's actual output in Windows Sound, then verify the chosen host endpoint and receiver output/volume. When a virtual cable has a signal but render loopback is silent, select its recording side for computer audio capture and explicitly allow recording access. 
+- **Reconnect:** right-click the tray; the receiver retries transient disconnects with bounded backoff. Use the independent host repair shortcut. To switch output or pair again, open Settings.
+- **Logs:** user state is in %LOCALAPPDATA%\RemoteAudio. Desktop host log is sender.log, receiver tray log tray-status.log; microphone logs use the mic- prefix. Pairing folders are separate and are not published to GitHub.
+- **Upgrade/uninstall:** Settings and pairing are retained by default. Setup role switching clears old application components and sign-in launchers for the deselected role without throwing away its config. Uninstall removes the program, shortcuts, and firewall rules. The bundled driver is removed only when this installation created it, so a pre-existing driver is retained. Choose reset to remove this user's saved settings. If uninstalling using another admin account, remove the ordinary user's sign-in links/settings from their own session.
 
-Linux sender: `sudo apt install g++ make libssl-dev pulseaudio-utils`, then `linux/send.sh` (see its port arguments).
+## CLI and builds
 
-Build: `make test` on Linux, `make windows` with mingw-w64; `./package.sh` builds ZIP and NSIS installer. Automated tests cover pairing, transport, jitter and endpoint gain; the original reference setup successfully used real WASAPI capture/playback and PCM tests, but audio hardware and driver compatibility vary.
+~~~text
+ra-sender --list
+ra-sender --list-inputs
+ra-sender --port 47899 --device "<render name>" --pair
+ra-sender --port 47900 --input "<exact capture name>" --config "<separate host folder>" --pair
+ra-receiver <host> --port 47899 --quality high --buffer 80 --safe-local
+ra-receiver <host> --port 47900 --device "<dedicated playback>" --config "<separate client folder>" --quality high --buffer 80
+~~~
 
-Security: AES-256-GCM with ephemeral ECDH plus pairing code or stored token. Custom unaudited protocol, not TLS/PAKE. Pair only on a trusted LAN; a host impersonator during pairing could derive the code. Tokens are stored locally unencrypted. No internet exposure.
+The low-level sender/receiver CLI retains port 47800 when omitted. Explicit recording endpoints use exact names. For tests, use --tone on the sender and --null --seconds 5 on receiver; --pair-only pairs without playback. --follow-volume applies attenuation only on a supporting render endpoint. Linux sender: install g++, make, libssl-dev, pulseaudio-utils, then linux/send.sh.
 
-[Protocol](docs/PROTOCOL.md) | [Work log](docs/WORKLOG.md) | [Tasks](tasks.md)
+Build and tests: make test on Linux; make windows cross-compiles the native executables with mingw-w64; ./package.sh creates the installer payload and verifies the pinned driver archive SHA-256. Compile installer/setup.iss with Inno Setup on Windows. CI verifies pairing, simultaneous independent streams, PCM, fresh and upgraded installs, roles, retained/reset data, signatures and uninstall before publishing.
 
-Third-party bundled optional [VirtualDrivers/Virtual-Audio-Driver](https://github.com/VirtualDrivers/Virtual-Audio-Driver) 25.7.14; license/notices in [third_party](third_party).
+### Security
+
+AES-256-GCM control/data with ephemeral ECDH plus pairing code/token. This is a custom unaudited protocol, not TLS/PAKE; a host impersonator during pairing could derive the code. Use a trusted LAN/VPN and do not forward ports to the internet. Firewall rules are limited to LocalSubnet. Tokens are stored locally unencrypted.
+
+[Protocol](docs/PROTOCOL.md) | [Work log](docs/WORKLOG.md)
+
+Bundled signed [VirtualDrivers/Virtual-Audio-Driver](https://github.com/VirtualDrivers/Virtual-Audio-Driver) 25.7.14. Notices in [third_party](third_party).

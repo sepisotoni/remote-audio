@@ -34,7 +34,7 @@ inline IMMDevice* find_device(const std::string& name,bool list=false,EDataFlow 
   else { IMMDeviceCollection* c=nullptr; UINT n=0; if(SUCCEEDED(e->EnumAudioEndpoints(flow,DEVICE_STATE_ACTIVE,&c))) c->GetCount(&n);
     for(UINT i=0;i<n&&!found;i++){ IMMDevice* d; c->Item(i,&d); IPropertyStore* p; d->OpenPropertyStore(STGM_READ,&p); PROPVARIANT v; PropVariantInit(&v); p->GetValue(PKEY_Device_FriendlyName,&v);
       if(list) wprintf(L"  %ls\n",v.pwszVal);
-      if(!list && v.pwszVal && wcsstr(v.pwszVal,wide(name).c_str())) found=d; else d->Release();
+      if(!list && v.pwszVal && (flow==eCapture ? _wcsicmp(v.pwszVal,wide(name).c_str())==0 : wcsstr(v.pwszVal,wide(name).c_str())!=nullptr)) found=d; else d->Release();
       PropVariantClear(&v); p->Release(); }
     if(c) c->Release(); }
   e->Release(); return found;

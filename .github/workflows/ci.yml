@@ -1,90 +1,67 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, installer-v4]
     tags: ['v*']
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis libssl-dev
-      - run: |
-          make test > t.log 2>&1 || { cat t.log; grep -v -e warning -e '|' -e note t.log | tail -9 | sed 's/^/::error::/'; exit 1; }
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 libssl-dev
+      - run: make test
       - run: ./package.sh
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: build/package }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release
-          path: |
-            build/remote-audio-windows-x64.zip
-            build/RemoteAudio-Setup.exe
+        with: { name: windows-payload, path: build/package }
   windows:
     needs: build
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: windows, path: pkg }
-      - uses: actions/download-artifact@v4
-        with: { name: release, path: rel }
-      - name: End to end (tone, no sound card)
+        with: { name: windows-payload, path: pkg }
+      - name: Windows transport tests
         shell: bash
-        run: sh tests/e2e.sh pkg
-      - name: Driver install and uninstall
-        timeout-minutes: 6
+        run: |
+          sh tests/e2e.sh pkg
+          sh tests/dual-stream.sh pkg
+      - name: Build Inno Setup
         shell: powershell
         run: |
-          function note($m) { Write-Host "::notice::$m" }
-          try {
-            # CI only: pre-approve the publisher so no dialog blocks the headless runner.
-            $cert = (Get-AuthenticodeSignature ./pkg/driver/virtualaudiodriver.cat).SignerCertificate
-            note ("publisher: " + $cert.Subject)
-            $store = Get-Item Cert:\LocalMachine\TrustedPublisher; $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
-            note ("signature: " + (Get-AuthenticodeSignature ./pkg/driver/virtualaudiodriver.cat).Status)
-            $d = ./pkg/ra-driver.exe install ./pkg/driver/VirtualAudioDriver.inf | Out-String
-            note ("ra-driver: " + $d + " exit " + $LASTEXITCODE)
-            $out = ./pkg/setup.ps1 -InstallVirtualDriver *>&1 | Out-String
-            note ($out -replace "`r?`n", " | ")
-            Get-PnpDevice | Where-Object FriendlyName -like '*MTT*' | ForEach-Object { note "device: $($_.Status) $($_.Class) $($_.FriendlyName)" }
-            Start-Service audiosrv; Start-Sleep 5
-            $l = & "$env:ProgramFiles\RemoteAudio\ra-sender.exe" --list | Out-String
-            note ("outputs: " + ($l -replace "`r?`n", " | "))
-            & "$env:ProgramFiles\RemoteAudio\uninstall.ps1" -RemoveDriver
-            $i = Start-Process ./rel/RemoteAudio-Setup.exe -ArgumentList '/S' -Wait -PassThru
-            if ($i.ExitCode -ne 0) { throw "Setup.exe exit $($i.ExitCode)" }
-            if (-not (Test-Path "$env:ProgramFiles\RemoteAudio\LANAudio.exe")) { throw 'Setup.exe did not install the tray' }
-            note "Setup.exe silent install ok"
-            & "$env:ProgramFiles\RemoteAudio\uninstall.ps1" -RemoveDriver
-          } catch { Write-Host "::error::$($_.Exception.Message) $out"; exit 1 }
+          $iscc=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
+          if(!(Test-Path -LiteralPath $iscc)){choco install innosetup -y --no-progress;if($LASTEXITCODE){throw 'Inno installation failed'}}
+          $version='0.4.0'
+          if($env:GITHUB_REF_NAME -match '^v(\d+\.\d+\.\d+)$'){$version=$Matches[1]}
+          $out=Join-Path $PWD 'release'
+          & $iscc "/DPackageDir=$($PWD.Path)\pkg" "/DOutputDir=$out" "/DAppVersion=$version" installer/setup.iss
+          if($LASTEXITCODE){throw 'Inno Setup build failed'}
+      - name: Test driver, role switch, upgrade, reset and uninstall
+        shell: powershell
+        timeout-minutes: 10
+        run: |
+          $cert=(Get-AuthenticodeSignature ./pkg/driver/virtualaudiodriver.cat).SignerCertificate
+          $store=Get-Item Cert:\LocalMachine\TrustedPublisher
+          $store.Open('ReadWrite');$store.Add($cert);$store.Close()
+          & ./tests/installer.ps1 -Setup (Resolve-Path './release/RemoteAudio-Setup.exe').Path
+      - uses: actions/upload-artifact@v4
+        with: { name: release, path: release/RemoteAudio-Setup.exe }
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, windows]
-    runs-on: ubuntu-24.04
+    runs-on: windows-2025
     permissions: { contents: write }
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: release, path: out }
-      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "LAN audio PCM, 80 ms receiver tray, per-user setup, sign-in launchers, LAN-scoped firewall and independent host repair. See README."
-        env: { GH_TOKEN: "${{ github.token }}" }
-  installer:
-    needs: release
-    runs-on: windows-2025
-    steps:
-      - name: Pre-approve the driver publisher (CI only)
+        with: { name: release, path: release }
+      - name: Create draft and test actual one-line installer
         shell: powershell
-        env: { GH_TOKEN: "${{ github.token }}" }
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --pattern '*windows*.zip' --dir dl
-          Expand-Archive (Get-Item dl/*.zip) dl/x
-          $cert = (Get-AuthenticodeSignature dl/x/driver/virtualaudiodriver.cat).SignerCertificate
-          $store = Get-Item Cert:\LocalMachine\TrustedPublisher; $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
-      - name: One-line install from the release
-        shell: powershell
-        timeout-minutes: 5
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          & ([scriptblock]::Create((irm -Headers @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github.raw'} "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/install.ps1?ref=$env:GITHUB_REF_NAME"))) -Tag $env:GITHUB_REF_NAME
-          if (-not (Test-Path "$env:ProgramFiles\RemoteAudio\LANAudio.exe")) { throw 'not installed' }
-          Write-Host "::notice::one-line install ok"
+          gh release create $env:GITHUB_REF_NAME ./release/RemoteAudio-Setup.exe --draft --repo $env:GITHUB_REPOSITORY --title $env:GITHUB_REF_NAME --notes 'Single Inno Setup with role selection, native settings, separate opt-in microphone and desktop streams, signed driver validation, tray recovery.'
+          if($LASTEXITCODE){throw 'Draft creation failed'}
+          & ./install.ps1 -Tag $env:GITHUB_REF_NAME -Role receiver -Silent -NoDriver -NoStart
+          if(!(Test-Path "$env:ProgramFiles\RemoteAudio\RemoteAudioSettings.exe")){throw 'One-line setup failed'}
+          gh release edit $env:GITHUB_REF_NAME --draft=false --repo $env:GITHUB_REPOSITORY
+          if($LASTEXITCODE){throw 'Could not publish release'}
